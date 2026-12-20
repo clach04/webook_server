@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: us-ascii -*-
 # vim:ts=4:sw=4:softtabstop=4:smarttab:expandtab
 #
@@ -191,6 +191,12 @@ def filename_sanitize(filename):
 def filename_rfc6266(filename):
     return quote(filename)
 
+def redirect_to(start_response, location):
+    """Serves a 302 redirect to location (an absolute web path)."""
+    start_response('302 FOUND', [('Location', location), ('Content-Type', 'text/html'), ('Content-Length', '0')])
+    return [to_bytes('')]
+
+
 def not_found(environ, start_response):
     """serves 404s."""
     #start_response('404 NOT FOUND', [('Content-Type', 'text/plain')])
@@ -209,6 +215,22 @@ def not_found(environ, start_response):
 
 CLIENT_OPDS = 'OPDS'
 CLIENT_BROWSER = 'browser'
+
+# Single source of truth for the format routes dispatched by opds_root() and
+# listed as download conversion options on the browser converter page.
+# Each entry is (route, label). 'file' is the raw/unconverted download;
+# every other route converts the file to that format.
+# NOTE OPDS book entries (opds_book_entry) intentionally remain hardcoded so
+# this feature cannot change OPDS client output - see issue tracker for the
+# proposal to generate OPDS entries from this list.
+CONVERT_ROUTES = [
+    ('file', 'Raw'),
+    ('epub', 'EPUB convert'),
+    ('mobi', 'Kindle (mobi) convert'),
+    ('txt', 'Text (txt) convert'),
+    ('fb2', 'FB2 convert'),
+    ('fb2.zip', 'FB2.zip convert'),
+]
 
 def determine_client(environ):
     """heuristic for determining if we have an OPDS client or a web browser
@@ -424,7 +446,7 @@ def search_recent(environ, start_response):
 <a href="../">../</a>
 '''.format(search_term=escape(search_term))
     )
-        search_hit_template = '''<a href="/file/{url}">{url}</a><br>'''
+        search_hit_template = '''<a href="/file/{url}">{display_url}</a> <a href="/convert/{url}">[convert]</a><br>'''
     else:  # CLIENT_OPDS
         # <opensearch:itemsPerPage>25</opensearch:itemsPerPage> seems to work well an be easy to page between results on my devices with minimal scrolling
         yield to_bytes(
@@ -456,7 +478,7 @@ def search_recent(environ, start_response):
         # TODO include file size?
         url = tmp_path_sans_prefix
         if client_type == CLIENT_BROWSER:
-            yield to_bytes(search_hit_template.format(url=escape(url)))
+            yield to_bytes(search_hit_template.format(url=quote(url), display_url=escape(url)))
         else:  # CLIENT_OPDS
             #print('search_recent() params %r' % ((file_name, tmp_path_sans_prefix, ),))
             single_book_entry = opds_book_entry(file_name, web_full_file_path_and_name_to_book=tmp_path_sans_prefix)
@@ -555,6 +577,7 @@ def browser_search(environ, start_response):
     )
 
     search_hit_template = '''<a href="/file/{filename_url}">{filename}</a><br>'''
+    search_hit_template_file = '''<a href="/file/{filename_url}">{filename}</a> <a href="/convert/{filename_url}">[convert]</a><br>'''
 
     log.debug('pre for')
     #results = []  # TODO yield results?
@@ -573,7 +596,7 @@ def browser_search(environ, start_response):
                 #results.append(tmp_path_sans_prefix)
                 # TODO include file size?
                 filename = tmp_path_sans_prefix
-                yield to_bytes(search_hit_template.format(filename_url=quote(filename), filename=escape(filename)))
+                yield to_bytes(search_hit_template_file.format(filename_url=quote(filename), filename=escape(filename)))
 
     yield to_bytes('''
         </pre>
@@ -741,6 +764,89 @@ def opds_search_meta(environ, start_response):
     return result
 
 
+def filesystem_path_to_web_path(path):
+    """Converts a native filesystem path (e.g. from os.path.normpath) into a
+    URL path fragment using forward slashes."""
+    return path.replace(os.sep, '/')
+
+
+def convert_page_links(web_path, file_extension):
+    """Builds the HTML download links for a browser converter page.
+    web_path - URL path of the file, relative to the ebook_dir root (no leading slash)
+    file_extension - extension of the file including leading dot, e.g. '.fb2'
+    """
+    own_format = file_extension[1:].lower()  # remove leading '.'
+    lines = []
+    for route, label in CONVERT_ROUTES:
+        if route == 'file':
+            link_label = 'Raw (%s)' % file_extension
+        elif route == own_format:
+            link_label = 'Original (%s)' % file_extension
+        else:
+            link_label = label
+        lines.append('<a href="/%s/%s">%s</a>' % (route, quote(web_path), escape(link_label)))
+    return '<br>\n'.join(lines)
+
+
+def browser_convert(environ, start_response):
+    """Handles/serves
+
+        /convert/<path>
+
+    For web browser clients: an HTML page (no JavaScript) listing all download
+    conversion options for a single file. OPDS clients are redirected to the
+    original file (/file/<path>). Any path that is not an existing file
+    (missing, a directory, or no path at all) redirects to the /file/ root.
+    """
+    log.info('browser_convert')
+    directory_path_split = environ['PATH_INFO'].split('/', 2)  # /convert/some/path
+    try:
+        requested_path = directory_path_split[2]
+    except IndexError:
+        requested_path = ''
+    if requested_path:
+        requested_path = os.path.normpath(requested_path)
+        web_path = filesystem_path_to_web_path(requested_path)
+        os_path = os.path.join(config['ebook_dir'], requested_path)
+    else:
+        web_path = ''
+        os_path = config['ebook_dir']
+    log.info('convert requested_path %r os_path %r', requested_path, os_path)
+
+    if not os.path.isfile(os_path):
+        # missing file, directory, /convert or /convert/
+        return redirect_to(start_response, '/file/')
+
+    if determine_client(environ) == CLIENT_OPDS:
+        # OPDS clients get the original file rather than the HTML page
+        return redirect_to(start_response, '/file/' + quote(web_path))
+
+    filename = os.path.basename(os_path)
+    metadata = BootMeta(os_path)
+    parent_dir = os.path.dirname(web_path)
+    if parent_dir:
+        parent_url = '/file/' + quote(parent_dir) + '/'
+    else:
+        parent_url = '/file/'
+    template_string = get_template('browser_convert.html')
+    html = template_string.format(
+        filename=escape(filename),
+        file_size='%0.1f Mb' % (metadata.file_octet_size / 1024 / 1024 + 0.1,),
+        mimetype=escape(metadata.mimetype),
+        links=convert_page_links(web_path, metadata.file_extension),
+        parent_url=parent_url,
+    )
+    status = '200 OK'
+    html_bytes = to_bytes(html)
+    headers = [
+        ('Content-Type', 'text/html'),
+        ('Content-Length', str(len(html_bytes))),
+        ('Last-Modified', current_timestamp_for_header()),
+    ]
+    start_response(status, headers)
+    return [html_bytes]
+
+
 def opds_browse(environ, start_response):
     """Browse directory and handles/serves
 
@@ -861,8 +967,13 @@ def opds_browse(environ, start_response):
             spaces1 = ' '*(50-len(filename))
             spaces2 = ' '*(20-len(size))
             # FIXME cgi escape needed!
-            if os.path.isdir(file_path): html += '<a href="' + quote(filename) + '/">' + escape(filename) + '/</a>'+spaces1+date+spaces2+'   -\n'
-            else: html += '<a href="' + quote(filename) + '">' + escape(filename) + '</a>'+spaces1+' '+date+spaces2+size+'\n'
+            if os.path.isdir(file_path):
+                html += '<a href="' + quote(filename) + '/">' + escape(filename) + '/</a>'+spaces1+date+spaces2+'   -\n'
+            else:
+                convert_link = '<a href="/convert/' + quote(directory_path + filename) + '">[convert]</a>'
+                # convert link sits right after the filename; shrink padding so the date/size columns stay aligned
+                spaces1 = ' ' * max(1, 40 - len(filename))
+                html += '<a href="' + quote(filename) + '">' + escape(filename) + '</a> ' + convert_link + spaces1 + ' ' + date + spaces2 + size + '\n'
         html += HTML_FOOTER
         headers = [('Content-Type', 'text/html'), ('Content-Length', str(len(html)))]
         headers.append(('Last-Modified', current_timestamp_for_header()))  # many clients will cache - koreader will show old directory info
@@ -963,6 +1074,8 @@ def opds_root(environ, start_response):
         return browser_search(environ, start_response)
 
     # below handle any client type
+    if path_info.startswith('/convert'):
+        return browser_convert(environ, start_response)
     if path_info.startswith('/recent'):
         return search_recent(environ, start_response)
     if path_info.startswith('/file'):

@@ -9,6 +9,7 @@ Home page https://github.com/clach04/webook_server
     + [Features](#features)
   * [Alternatives](#alternatives)
   * [Getting Started](#getting-started)
+    + [Web browser conversion page](#web-browser-conversion-page)
     + [Debian/Ubuntu install dependencies](#debian-ubuntu-install-dependencies)
     + [Python install dependencies](#python-install-dependencies)
     + [Run](#run)
@@ -137,6 +138,25 @@ if setting tmp dir, mkdir -p /tmp/ebookserver/....
       * http://127.0.0.1:8080/mobi/test_book_fb2.fb2 which will convert a FictionBook to Mobi format
       * http://127.0.0.1:8080/epub/test_book_fb2.fb2 which will convert a FictionBook to epub format (same book as above)
       * http://127.0.0.1:8080/file/test_book_fb2.fb2 and http://127.0.0.1:8080/fb2/test_book_fb2.fb2 which will download without conversion
+
+### Web browser conversion page
+
+In a web browser, every file listing (directory browse, search results and
+recent results) shows a `[convert]` link next to each file. It opens the
+converter page, a plain HTML page (no JavaScript) with a download conversion
+option for every supported format: raw, epub, mobi, txt, fb2 and fb2.zip. For
+example:
+
+  * http://127.0.0.1:8080/convert/test_book_fb2.fb2
+
+The converter page is also reachable directly at `/convert/<path>`; the same
+download conversion option URLs work as before, e.g.
+`/epub/test_book_fb2.fb2`. Requests to `/convert/<path>` that are not an
+existing file redirect to `/file/`, and OPDS clients requesting
+`/convert/<existing file>` are redirected to the original file at
+`/file/<path>`.
+
+    curl -v --header "ACCEPT: text/html" ${WEBOOK_SERVER_URL}/convert/test_book_fb2.fb2
 
 ## systemd webook service
 

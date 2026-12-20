@@ -1,0 +1,2 @@
+(C) 2026-12-19 Generate OPDS book entries from shared CONVERT_ROUTES list hash:c124f44a +webook_server @enhancement
+(C) 2026-12-19 Converter page lists duplicate raw/original links; align OPDS routes hash:fc3d030a +webook_server @enhancement
