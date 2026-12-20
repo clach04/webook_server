@@ -6,3 +6,4 @@
 (C) 2026-12-19 Temp file caching/cleanup ideas for conversions hash:56f437cd +webook_server @enhancement
 (C) 2026-12-19 Already-in-target-format status handling (404 vs 409) hash:769db2b8 +webook_server @enhancement
 (C) 2026-12-19 Proper 500 error response path for conversion failures hash:7424275d +webook_server @enhancement
+(C) 2026-12-19 Sync adapted epub2kepub.py changes back upstream to kepub_tools hash:006b5f56 +webook_server @enhancement

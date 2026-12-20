@@ -1,0 +1,5 @@
+webook_server vendors an adapted copy of kepub_tools/epub2kepub.py (MIT) at repo root as epub2kepub.py. The adapted copy diverges from upstream in two ways:
+- `kobo_convert_file(filename, destdir=None, outbookname=None)` - writes exactly to `outbookname` when given (server passes temp_dir/fixme_generate_filename.kepub.epub).
+- Unsupported extension raises `ValueError` instead of print + return None (CLI keeps printing the message).
+
+TODO: after the webook_server implementation lands (hash:a00f6139, Implement EPUB to KEPUB conversion v1), report/carry the diff back to /media/8TB_wd/local/code/kepub_tools/epub2kepub.py so the two repos do not drift. Also note the converter is labelled 'not considered robust' upstream - keep the upstream copy the source of truth, re-copy on future changes rather than editing the vendored copy in place.
