@@ -1,0 +1,1 @@
+v1 of KEPUB conversion (hash:96d5fd8f, EPUB to KEPUB conversion support) is verified by a manual curl smoke test + README notes; the repo has no automated test suite. TODO: add automated tests and expand coverage to non-kepub routes (epub, mobi, txt, fb2, fb2.zip, file) and the converter page, plus OPDS output regression.

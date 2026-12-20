@@ -28,6 +28,11 @@ The download conversion option whose route matches the file's own format
 (e.g. `/fb2/` for a `.fb2` file). It serves the same bytes as Raw.
 _Avoid_: Raw, unconverted
 
+**KEPUB**:
+Kobo's enhanced EPUB: an epub zip whose XHTML paragraphs and headings are
+wrapped in `kobo.N` spans, downloaded as `<name>.kepub.epub`. Converted from
+EPUB only.
+
 **OPDS client**:
 A client that reads the Atom/OPDS XML catalog, such as KOReader or FBReader, as
 opposed to a web browser.

@@ -1,2 +1,8 @@
 (C) 2026-12-19 Generate OPDS book entries from shared CONVERT_ROUTES list hash:c124f44a +webook_server @enhancement
 (C) 2026-12-19 Converter page lists duplicate raw/original links; align OPDS routes hash:fc3d030a +webook_server @enhancement
+(C) 2026-12-19 Implement EPUB to KEPUB conversion v1 (vendored epub2kepub) hash:a00f6139 +webook_server @enhancement
+(C) 2026-12-19 Advertise KEPUB in OPDS entries via shared CONVERT_ROUTES refactor hash:edc19004 +webook_server @enhancement
+(C) 2026-12-19 Testing: expand beyond kepub to all conversion routes hash:2ae6b3e3 +webook_server @enhancement
+(C) 2026-12-19 Temp file caching/cleanup ideas for conversions hash:56f437cd +webook_server @enhancement
+(C) 2026-12-19 Already-in-target-format status handling (404 vs 409) hash:769db2b8 +webook_server @enhancement
+(C) 2026-12-19 Proper 500 error response path for conversion failures hash:7424275d +webook_server @enhancement
