@@ -226,11 +226,44 @@ CLIENT_BROWSER = 'browser'
 CONVERT_ROUTES = [
     ('file', 'Raw'),
     ('epub', 'EPUB convert'),
+    ('kepub', 'Kobo (kepub.epub) convert'),
     ('mobi', 'Kindle (mobi) convert'),
     ('txt', 'Text (txt) convert'),
     ('fb2', 'FB2 convert'),
     ('fb2.zip', 'FB2.zip convert'),
 ]
+
+# KEPUB conversion is EPUB input only - the converter's own accepted extensions.
+KEPUB_INPUT_EXTENSIONS = ('.epub', '.epub2', '.epub3')
+KEPUB_SUFFIX = '.kepub.epub'
+
+# Route name -> download file suffix, for routes whose output suffix is not
+# simply '.' + route name (e.g. 'kepub' -> '.kepub.epub').
+ROUTE_OUTPUT_SUFFIXES = {
+    'kepub': KEPUB_SUFFIX,
+}
+
+
+def route_output_suffix(operation):
+    """Filename suffix (including leading dot) of a route's output file."""
+    return ROUTE_OUTPUT_SUFFIXES.get(operation, '.' + operation)
+
+
+def is_kepub_filename(filename):
+    """True if filename is already a KEPUB (i.e. ends with .kepub.epub).
+    KEPUB files are never converted again (that would double the kobo.N spans).
+    """
+    return filename.lower().endswith(KEPUB_SUFFIX)
+
+
+def kepub_input_ok(filename):
+    """True if filename is an EPUB family input accepted by the KEPUB converter.
+    An already-KEPUB file (.kepub.epub) is NOT a valid input - it must never be
+    converted again (that would double the kobo.N spans).
+    """
+    if is_kepub_filename(filename):
+        return False
+    return filename.lower().endswith(KEPUB_INPUT_EXTENSIONS)
 
 def determine_client(environ):
     """heuristic for determining if we have an OPDS client or a web browser
@@ -770,16 +803,39 @@ def filesystem_path_to_web_path(path):
     return path.replace(os.sep, '/')
 
 
-def convert_page_links(web_path, file_extension):
+def display_file_extension(filename):
+    """Extension used for converter page labels and own-format detection.
+    A KEPUB file (.kepub.epub) has two extensions; os.path.splitext only reports
+    the last one ('.epub'), so treat '.kepub.epub' as its own extension.
+    """
+    if is_kepub_filename(filename):
+        return KEPUB_SUFFIX
+    return os.path.splitext(filename)[1]
+
+
+def convert_page_links(web_path, file_extension, filename=None):
     """Builds the HTML download links for a browser converter page.
     web_path - URL path of the file, relative to the ebook_dir root (no leading slash)
     file_extension - extension of the file including leading dot, e.g. '.fb2'
+    filename - optional filename, derived from web_path if omitted
     """
+    if filename is None:
+        filename = os.path.basename(web_path)
     own_format = file_extension[1:].lower()  # remove leading '.'
+    if own_format == KEPUB_SUFFIX[1:]:
+        # already KEPUB: /kepub/ 404s on it (no double kobo.N spans), and
+        # /epub/ would run calibre on a kepub - the raw /file/ route serves its bytes
+        own_format = 'file'
     lines = []
     for route, label in CONVERT_ROUTES:
+        if route == 'kepub' and not kepub_input_ok(filename):
+            # KEPUB conversion is EPUB input only (and never an already-KEPUB file)
+            continue
         if route == 'file':
-            link_label = 'Raw (%s)' % file_extension
+            if own_format == 'file':
+                link_label = 'Original (%s)' % file_extension
+            else:
+                link_label = 'Raw (%s)' % file_extension
         elif route == own_format:
             link_label = 'Original (%s)' % file_extension
         else:
@@ -833,7 +889,7 @@ def browser_convert(environ, start_response):
         filename=escape(filename),
         file_size='%0.1f Mb' % (metadata.file_octet_size / 1024 / 1024 + 0.1,),
         mimetype=escape(metadata.mimetype),
-        links=convert_page_links(web_path, metadata.file_extension),
+        links=convert_page_links(web_path, display_file_extension(filename), filename=filename),
         parent_url=parent_url,
     )
     status = '200 OK'
@@ -852,6 +908,7 @@ def opds_browse(environ, start_response):
 
         /file
         /epub
+        /kepub
         /fb2
         /fb2.zip
         /mobi
@@ -897,6 +954,12 @@ def opds_browse(environ, start_response):
         existing_ebook_format = os.path.splitext(os_path)[-1].lower()
         existing_ebook_format = existing_ebook_format[1:]  # removing leading '.'
         log.info('serve existing_ebook_format %r', existing_ebook_format)
+        if operation_requested == 'kepub':
+            # KEPUB conversion is EPUB input only and never re-converts a KEPUB
+            # (that would double the kobo.N spans)
+            if is_kepub_filename(os_path) or not kepub_input_ok(os_path):
+                log.info('kepub not possible for %r, returning 404', os_path)
+                return not_found(environ, start_response)
         do_conversion = True
         if existing_ebook_format == operation_requested or operation_requested in ('file'):
             do_conversion = False
@@ -910,9 +973,9 @@ def opds_browse(environ, start_response):
             log.info('convert ebook from %s into %s', os_path, operation_requested)
             # TODO if same format, do not convert
             # TODO use meta data in file to generate filename
-            #result_ebook_filename = 'fixme_generate_filename.' + operation_requested
-            result_ebook_filename = os.path.splitext(result_ebook_filename)[0] + '.' + operation_requested  # NOTE unsure if koreader will pay attention to this filename
-            tmp_ebook_filename = 'fixme_generate_filename.' + operation_requested
+            output_suffix = route_output_suffix(operation_requested)  # NOTE unsure if koreader will pay attention to this filename
+            result_ebook_filename = os.path.splitext(result_ebook_filename)[0] + output_suffix
+            tmp_ebook_filename = 'fixme_generate_filename' + output_suffix
             tmp_ebook_filename = os.path.join(config['temp_dir'], tmp_ebook_filename)
 
             # could delete if already exists
@@ -921,7 +984,14 @@ def opds_browse(environ, start_response):
 
             # simple caching support
             if not os.path.exists(tmp_ebook_filename):
-                ebook_conversion.convert(os_path, tmp_ebook_filename)
+                try:
+                    ebook_conversion.convert(os_path, tmp_ebook_filename)
+                except Exception as info:
+                    # FIXME return a better error for internal server error (converter failure)
+                    log.warning('conversion of %r into %r failed: %r', os_path, operation_requested, info)
+                    if os.path.exists(tmp_ebook_filename):
+                        os.remove(tmp_ebook_filename)  # remove partial output
+                    return not_found(environ, start_response)
             book_to_serve = tmp_ebook_filename
             # now serve content of tmp_ebook_filename, then potentially delete tmp_ebook_filename
 
@@ -1081,6 +1151,8 @@ def opds_root(environ, start_response):
     if path_info.startswith('/file'):
         return opds_browse(environ, start_response)
     if path_info.startswith('/epub'):
+        return opds_browse(environ, start_response)
+    if path_info.startswith('/kepub'):
         return opds_browse(environ, start_response)
     if path_info.startswith('/fb2'):
         return opds_browse(environ, start_response)

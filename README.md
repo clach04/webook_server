@@ -10,6 +10,7 @@ Home page https://github.com/clach04/webook_server
   * [Alternatives](#alternatives)
   * [Getting Started](#getting-started)
     + [Web browser conversion page](#web-browser-conversion-page)
+    + [Kobo (KEPUB) conversion](#kobo-kepub-conversion)
     + [Debian/Ubuntu install dependencies](#debian-ubuntu-install-dependencies)
     + [Python install dependencies](#python-install-dependencies)
     + [Run](#run)
@@ -48,6 +49,7 @@ Given a directory of (possibly directories of) ebooks serve a web (http) interfa
       * Search is case insensitive (single term) partial match support (i.e. no regex support) for path names and directories
       * Example; `book` would match a file named "mybook.txt" and a directory called "books"
   * OPTIONAL - Ebook Conversion support (currently via Calibre ebook convert tool)
+  * EPUB to KEPUB (Kobo) conversion - no extra tools required, EPUB input only
   * OPDS support has no dependencies outside of Python stdlib BUT will make use of addition WSGI servers if available
       * Tested clients; KOReader (Android and Kindle), AlReader (Android), AlReaderX (Android), FBReader (Android, FBReader Premium (Android)
       * does **not** support ebook metadata (including covers/thumbails)
@@ -138,14 +140,46 @@ if setting tmp dir, mkdir -p /tmp/ebookserver/....
       * http://127.0.0.1:8080/mobi/test_book_fb2.fb2 which will convert a FictionBook to Mobi format
       * http://127.0.0.1:8080/epub/test_book_fb2.fb2 which will convert a FictionBook to epub format (same book as above)
       * http://127.0.0.1:8080/file/test_book_fb2.fb2 and http://127.0.0.1:8080/fb2/test_book_fb2.fb2 which will download without conversion
+      * http://127.0.0.1:8080/kepub/some_book.epub which will convert an EPUB to Kobo KEPUB format (downloaded as `some_book.kepub.epub`)
+
+### Kobo (KEPUB) conversion
+
+`/kepub/<path>` converts an EPUB into a Kobo KEPUB: the same epub zip, with the
+XHTML paragraphs and headings wrapped in `kobo.N` spans. The download is named
+`<base>.kepub.epub` and served as `application/epub+zip`.
+
+  * Input is EPUB only (`.epub`, `.epub2`, `.epub3`). Any other input format
+    returns 404, as does an already-KEPUB file (`/kepub/<book>.kepub.epub`) -
+    converting a KEPUB again would double the `kobo.N` spans.
+  * The conversion is done by the vendored `epub2kepub.py` (from
+    [kepub_tools](https://github.com/clach04/kepub_tools), MIT), no Calibre or
+    other external tool is needed.
+  * The converter page shows the `Kobo (kepub.epub) convert` option only for
+    EPUB-family inputs. An already-KEPUB file is treated as its own format: its
+    Original link is `/file/<path>` and it is not offered the kepub option.
+  * KEPUB is not advertised in OPDS entries (no change to OPDS client output).
+
+Manual smoke test (real `.epub` in `ebook_dir`):
+
+    # converter page offers the kepub option for an epub
+    curl -s --header "ACCEPT: text/html" ${WEBOOK_SERVER_URL}/convert/test_book.epub | grep kepub
+
+    # downloads a zip named test_book.kepub.epub containing kobo.N spans
+    curl -s -D - -o out.kepub.epub ${WEBOOK_SERVER_URL}/kepub/test_book.epub
+    unzip -p out.kepub.epub '*.xhtml' | grep -o 'kobo\.[0-9]*\.1'
+
+    # non-EPUB input and already-KEPUB input are 404
+    curl -s -o /dev/null -w "%{http_code}\n" ${WEBOOK_SERVER_URL}/kepub/notes.txt
+    curl -s -o /dev/null -w "%{http_code}\n" ${WEBOOK_SERVER_URL}/kepub/test_book.kepub.epub
 
 ### Web browser conversion page
 
 In a web browser, every file listing (directory browse, search results and
 recent results) shows a `[convert]` link next to each file. It opens the
 converter page, a plain HTML page (no JavaScript) with a download conversion
-option for every supported format: raw, epub, mobi, txt, fb2 and fb2.zip. For
-example:
+option for every supported format: raw, epub, kepub, mobi, txt, fb2 and fb2.zip
+(the kepub option only appears for EPUB-family inputs, see
+[Kobo (KEPUB) conversion](#kobo-kepub-conversion)). For example:
 
   * http://127.0.0.1:8080/convert/test_book_fb2.fb2
 

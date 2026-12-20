@@ -17,6 +17,9 @@ log = logging.getLogger(__name__)
 logging.basicConfig()  # TODO include timestamp - and maybe function name/line numbers in log
 log.setLevel(level=logging.DEBUG)  # Debug hack!
 
+import epub2kepub  # vendored copy of kepub_tools/epub2kepub.py (stdlib only, EPUB -> KEPUB)
+
+
 try:
     import KindleUnpack  # https://github.com/clach04/KindleUnpack
     import KindleUnpack.lib.kindleunpack
@@ -59,7 +62,7 @@ if unpack_book:
     def convert_version():
         return 'KindleUnpack_' + getattr(KindleUnpack, '__version__', '??')
 
-    def convert(original_filename, new_filename):
+    def _convert(original_filename, new_filename):
         # Faster than calibre but limited to kindle (azw3) to epub
         # TODO capture stdout/stderr? At the moment stdout/stderr is allowed to be emitted
         # NOTE uses temp disk spacel can be controlled via TMPDIR, TEMP or TMP environment variables
@@ -83,7 +86,7 @@ elif calibre:
     def convert_version():
         return 'calibre_' + calibre.__version__
 
-    def convert(original_filename, new_filename):
+    def _convert(original_filename, new_filename):
         # This is not a fast operation, examples;
         #                   700Kb azw3 can take almost 30 secs to convertion into mobi
         # (same)    700Kb azw3 can take almost 10 secs to convertion into epub
@@ -115,10 +118,28 @@ else:
     def convert_version():
         return 'calibre-ebook-convert_' + calibre__version__
 
-    def convert(original_filename, new_filename):
+    def _convert(original_filename, new_filename):
         log.info('external-process conversion, this may take some time with no status updates')
         process = subprocess.Popen([ebook_convert_exe, original_filename, new_filename], stdout=subprocess.PIPE)  # call ebook-convert as a subprocess
         process.wait()  # wait until it finishes it work
         ebook_convert_exe_convert_stdout, ebook_convert_exe_convert_stderr = process.communicate()  # get output
         log.debug('ebook_convert_exe_convert_stderr %r', ebook_convert_exe_convert_stderr)
         log.debug('ebook_convert_exe_convert_stdout %r', ebook_convert_exe_convert_stdout)
+
+
+KEPUB_SUFFIX = '.kepub.epub'
+
+
+def convert(original_filename, new_filename):
+    """Convert original_filename into new_filename.
+
+    Format dispatch is based on the target filename:
+    - ending .kepub.epub -> KEPUB (vendored epub2kepub, EPUB input only)
+    - anything else -> calibre (or KindleUnpack when available)
+    """
+    if new_filename.lower().endswith(KEPUB_SUFFIX):
+        log.info('kepub conversion, see stdout/stderr for status')
+        log.debug('%r -> %r', original_filename, new_filename)
+        # NOTE raises ValueError for non-EPUB input (e.g. already .kepub.epub)
+        return epub2kepub.kobo_convert_file(original_filename, outbookname=new_filename)
+    return _convert(original_filename, new_filename)

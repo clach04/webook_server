@@ -1,1 +1,3 @@
 x 2026-12-19 (C) 2026-12-19 Add EPUB to KEPUB (Kobo) conversion support hash:96d5fd8f +webook_server @enhancement
+x 2026-12-19 (C) 2026-12-19 Implement EPUB to KEPUB conversion v1 (vendored epub2kepub) hash:a00f6139 +webook_server @enhancement
+x 2026-12-19 (C) 2026-12-19 Sync adapted epub2kepub.py changes back upstream to kepub_tools hash:006b5f56 +webook_server @enhancement
