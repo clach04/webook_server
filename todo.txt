@@ -6,3 +6,5 @@
 (C) 2026-12-19 Already-in-target-format status handling (404 vs 409) hash:769db2b8 +webook_server @enhancement
 (C) 2026-12-19 Proper 500 error response path for conversion failures hash:7424275d +webook_server @enhancement
 (A) 2026-12-20 Import all issues https://github.com/clach04/webook_server/issues into local issue tracker hash:de2386f5
+(B) 2026-12-20 Test automation: automated test suite for webook_server (WSGI-level, no live server) hash:2482fa51 +webook_server @enhancement
+(C) 2026-12-20 Missing file under any route returns 500 instead of 404 (os.listdir in opds_browse) hash:c00944ba +webook_server @bug
